@@ -23,7 +23,7 @@ type EffiArticulo = {
   nombre_categoria: string | null;
   precios_venta: string | null;
   gestion_stock: string;
-  stock_empresa?: string;
+  stock_empresa?: string | number | null;
   stock_minimo: string | null;
   p_costo?: string | null;
   p_costo_promedio?: string | null;
@@ -57,16 +57,22 @@ export type SyncResult = { ok: boolean; at: string; error?: string; detalle?: st
 // ─── Artículos ───
 
 export async function syncArticles(db: Db) {
-  // Categorías de Effi (para elegirlas desde el panel)
-  const cats = await effiGetAll<{ id: string; nombre: string; vigente: string }>("categoria_articulo");
-  for (const c of cats) {
-    const row = { id: Number(c.id), nombre: c.nombre.slice(0, 120), vigente: c.vigente === "1" };
-    await db.insert(effiCategories).values(row).onDuplicateKeyUpdate({ set: { nombre: row.nombre, vigente: row.vigente } });
+  const raw = await effiGetAll<EffiArticulo>("articulo");
+  if (raw.length === 0) {
+    throw new Error("Effi devolvió una lista vacía de artículos. Se conservó el catálogo existente.");
   }
 
-  const raw = await effiGetAll<EffiArticulo>("articulo");
   const rows = raw.map((a) => {
     const precios = parsePrecios(a.precios_venta);
+    const gestionStock = Number(a.gestion_stock);
+    const stock = a.stock_empresa == null || String(a.stock_empresa).trim() === ""
+      ? NaN
+      : Number(a.stock_empresa);
+    if (gestionStock > 1 && !Number.isFinite(stock)) {
+      throw new Error(
+        `Effi no devolvió stock válido para el artículo ${a.id}. Revisa el permiso «Artículos - Stock disponible» del usuario de la API.`,
+      );
+    }
     return {
       id: Number(a.id),
       nombre: a.descripcion.trim().slice(0, 160),
@@ -75,8 +81,8 @@ export async function syncArticles(db: Db) {
       categoriaNombre: a.nombre_categoria,
       precio: precios[TARIFA_WEB.nombre] ?? 0,
       precioEspecial: precios[TARIFA_ESPECIAL.nombre] ?? 0,
-      gestionStock: Number(a.gestion_stock),
-      stock: Math.floor(Number(a.stock_empresa ?? 0)),
+      gestionStock,
+      stock: Number.isFinite(stock) ? Math.floor(stock) : 0,
       stockMinimo: Math.floor(Number(a.stock_minimo ?? 0)),
       costo: Math.round(Number(a.p_costo_promedio || a.p_costo || 0)),
       tipoArticulo: Number(a.t_articulo),
@@ -84,6 +90,13 @@ export async function syncArticles(db: Db) {
       syncedAt: new Date(),
     };
   });
+
+  // Categorías de Effi (para elegirlas desde el panel)
+  const cats = await effiGetAll<{ id: string; nombre: string; vigente: string }>("categoria_articulo");
+  for (const c of cats) {
+    const row = { id: Number(c.id), nombre: c.nombre.slice(0, 120), vigente: c.vigente === "1" };
+    await db.insert(effiCategories).values(row).onDuplicateKeyUpdate({ set: { nombre: row.nombre, vigente: row.vigente } });
+  }
 
   // 1. Copia local de los artículos (los que ya no vienen quedan como no vigentes)
   for (let i = 0; i < rows.length; i += 200) {

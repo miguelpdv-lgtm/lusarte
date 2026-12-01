@@ -10,6 +10,7 @@ import { formatCOP } from "@/lib/format";
 
 type Props = {
   line: CartLine;
+  lineTotal: number;
   /** Unidades disponibles según el servidor (null = sin límite, undefined = aún no se sabe) */
   max?: number | null;
   /** El producto ya no se puede comprar */
@@ -18,7 +19,7 @@ type Props = {
   onNavigate?: () => void;
 };
 
-export function CartLineItem({ line, max, unavailable = false, compact = false, onNavigate }: Props) {
+export function CartLineItem({ line, lineTotal, max, unavailable = false, compact = false, onNavigate }: Props) {
   const key = lineKey(line);
   const limit = Math.min(MAX_QTY, max ?? MAX_QTY);
   const over = !unavailable && max != null && line.quantity > max;
@@ -49,7 +50,10 @@ export function CartLineItem({ line, max, unavailable = false, compact = false, 
             {line.optionName && <p className="text-sm text-carbon-suave">{line.optionName}</p>}
             {line.note && <p className="mt-0.5 line-clamp-2 text-xs text-carbon-suave italic">“{line.note}”</p>}
           </div>
-          <p className="shrink-0 font-bold tabular-nums">{formatCOP(line.price * line.quantity)}</p>
+          <div className="shrink-0 text-right">
+            <p className="font-bold tabular-nums">{formatCOP(lineTotal)}</p>
+            {lineTotal < line.price * line.quantity && <p className="text-xs">Ahorras {formatCOP(line.price * line.quantity - lineTotal)}</p>}
+          </div>
         </div>
 
         {unavailable ? (

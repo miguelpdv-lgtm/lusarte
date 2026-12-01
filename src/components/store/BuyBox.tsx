@@ -10,10 +10,10 @@ import { whatsappUrl } from "@/lib/site";
 const MAX_QTY = 99;
 const FEW = 3;
 
-type Props = { name: string; slug: string; image: string | null; options: ProductOption[]; personalization: string | null };
+type Props = { name: string; slug: string; image: string | null; options: ProductOption[]; personalization: string | null; twoForOne?: boolean };
 
 /** Presentación, cantidad, personalización y agregar al carrito (o preguntar por WhatsApp). */
-export function BuyBox({ name, slug, image, options, personalization }: Props) {
+export function BuyBox({ name, slug, image, options, personalization, twoForOne }: Props) {
   const firstAvailable = options.find(isOptionAvailable) ?? options[0];
   const [optionId, setOptionId] = useState(firstAvailable.id);
   const [qty, setQty] = useState(1);
@@ -45,6 +45,12 @@ export function BuyBox({ name, slug, image, options, personalization }: Props) {
             </s>
           )}
         </p>
+        {twoForOne && <p className="mt-1 text-sm font-bold">2 × 1 en la misma presentación</p>}
+        {option.offer && (
+          <p className="mt-1 text-sm font-semibold">
+            {option.offer.tiers.map((tier) => `${tier.percent}% de descuento desde ${tier.label}`).join(" · ")}
+          </p>
+        )}
         <p className="mt-1 text-sm font-semibold" aria-live="polite">
           {!available ? (
             <span className="text-carbon-suave">Agotado por ahora</span>
@@ -134,7 +140,7 @@ export function BuyBox({ name, slug, image, options, personalization }: Props) {
             type="button"
             onClick={() => {
               cart.add(
-                { optionId: option.id, quantity: qty, note: personalization ? note : "", slug, productName: name, optionName: showSelector ? option.name : null, price: option.price, image },
+                { optionId: option.id, quantity: qty, note: personalization ? note : "", slug, productName: name, optionName: showSelector ? option.name : null, price: option.price, offer: option.offer, twoForOne, image },
                 units === Infinity ? null : units,
               );
               setQty(1);

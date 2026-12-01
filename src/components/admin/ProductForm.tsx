@@ -4,6 +4,8 @@ import Image from "next/image";
 import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { uploadProductImage } from "@/app/admin/actions";
 import { saveProduct, type ProductInput, type SaveState } from "@/app/admin/product-actions";
+import { effiCategoryMap } from "@/data/catalog";
+import { discountKind } from "@/lib/catalog/volume-discount";
 import type { AdminProduct } from "@/lib/catalog/types";
 import { Field, inputClass } from "./Field";
 import { PresentationTools } from "./PresentationTools";
@@ -54,6 +56,14 @@ export function ProductForm({ product, effiCategories, moveTargets }: Props) {
   const [visible, setVisible] = useState(product.visible);
   const [featured, setFeatured] = useState(product.featured);
   const [navidad, setNavidad] = useState(product.navidad);
+  const [fiveKg, setFiveKg] = useState(product.volumeDiscount?.fiveKg || "");
+  const [tenKg, setTenKg] = useState(product.volumeDiscount?.tenKg || "");
+  const [dozen, setDozen] = useState(product.volumeDiscount?.dozen || "");
+  const [measures, setMeasures] = useState(product.volumeDiscount?.measures ?? {});
+  const discountCategory = effiCategoryId && Number(effiCategoryId) !== product.effiCategoryId
+    ? effiCategoryMap[Number(effiCategoryId)]?.category ?? null
+    : product.category;
+  const discountType = discountKind(discountCategory);
   const [options, setOptions] = useState<OptionRow[]>(
     product.options.map((o) => ({
       key: newKey(),
@@ -99,6 +109,15 @@ export function ProductForm({ product, effiCategories, moveTargets }: Props) {
     visible,
     featured,
     navidad,
+    volumeDiscount: discountType && (discountType === "wax" ? fiveKg || tenKg : dozen)
+      ? {
+          kind: discountType,
+          fiveKg: discountType === "wax" ? Number(fiveKg) : 0,
+          tenKg: discountType === "wax" ? Number(tenKg) : 0,
+          dozen: discountType === "jars" ? Number(dozen) : 0,
+          measures: Object.fromEntries(options.map((o) => [o.id, measures[o.id] ?? 0])),
+        }
+      : null,
     options: options.map((o) => ({
       id: o.id,
       label: o.label,
@@ -186,6 +205,35 @@ export function ProductForm({ product, effiCategories, moveTargets }: Props) {
               </Field>
             </div>
           </Section>
+
+          {discountType && (
+            <Section
+              title="Descuentos por cantidad"
+              description="Deja los porcentajes vacíos para desactivar la promoción. Se suman las presentaciones elegibles de este producto y se aplica el mayor descuento alcanzado."
+            >
+              <div className="grid gap-3 sm:grid-cols-2">
+                {discountType === "wax" ? (
+                  <>
+                    <Field label="Descuento desde 5 kg (%)">
+                      <input className={inputClass} type="number" min="0" max="99" value={fiveKg} onChange={(e) => setFiveKg(e.target.value === "" ? "" : e.target.valueAsNumber)} />
+                    </Field>
+                    <Field label="Descuento desde 10 kg (%)">
+                      <input className={inputClass} type="number" min="0" max="99" value={tenKg} onChange={(e) => setTenKg(e.target.value === "" ? "" : e.target.valueAsNumber)} />
+                    </Field>
+                  </>
+                ) : (
+                  <Field label="Descuento desde una docena (%)">
+                    <input className={inputClass} type="number" min="0" max="99" value={dozen} onChange={(e) => setDozen(e.target.value === "" ? "" : e.target.valueAsNumber)} />
+                  </Field>
+                )}
+                {options.map((o) => (
+                  <Field key={o.id} label={`${o.label} · ${discountType === "wax" ? "gramos" : "frascos"} por presentación`} hint="Deja vacío para excluir esta presentación.">
+                    <input className={inputClass} type="number" min="0" max="100000" value={measures[o.id] || ""} onChange={(e) => setMeasures((current) => ({ ...current, [o.id]: Number(e.target.value) }))} />
+                  </Field>
+                ))}
+              </div>
+            </Section>
+          )}
 
           <Section
             title="Presentaciones"

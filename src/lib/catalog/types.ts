@@ -1,11 +1,15 @@
 // Tipos del catálogo compartidos por la tienda, el panel y los componentes cliente.
 
+import type { Discount } from "@/lib/shop/coupon";
+import type { VolumeDiscount, VolumeOffer } from "./volume-discount";
+
 export type ProductOption = {
   id: number;
   name: string;
   /** De Effi (tarifa normal) */
   price: number;
   compareAtPrice: number | null;
+  offer?: VolumeOffer;
   /** De Effi. null = el artículo no lleva control de stock */
   stock: number | null;
   soldOut: boolean;
@@ -44,6 +48,7 @@ export type Product = {
   badge: string | null;
   personalization: string | null;
   featured: boolean;
+  twoForOne?: boolean;
   navidad: boolean;
   position: number;
   /** Milisegundos, para ordenar por "más nuevos" */
@@ -72,6 +77,8 @@ export function cheapestOption(p: Product) {
 export type AdminProduct = Omit<Product, "options" | "category"> & {
   category: string | null;
   visible: boolean;
+  volumeDiscount: VolumeDiscount | null;
+  sale: Discount | null;
   options: AdminOption[];
   /** Categoría de Effi del producto (la de su primera presentación) */
   effiCategoryId: number | null;

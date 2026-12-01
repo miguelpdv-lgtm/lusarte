@@ -21,7 +21,8 @@ type EffiArticulo = {
   referencia: string | null;
   categoria: string | null;
   nombre_categoria: string | null;
-  precios_venta: string | null;
+  precios_venta?: string | null;
+  lista_precios_venta?: { tarifa_precio: string | number; precio: string | number }[] | null;
   gestion_stock: string;
   stock_empresa?: string | number | null;
   stock_minimo: string | null;
@@ -52,7 +53,9 @@ export async function getState(db: Db, key: string) {
   return row ? { ...(JSON.parse(row.value) as SyncResult), updatedAt: row.updatedAt } : null;
 }
 
-export type SyncResult = { ok: boolean; at: string; error?: string; detalle?: string };
+export const ARTICLE_SYNC_VERSION = 2;
+
+export type SyncResult = { ok: boolean; at: string; version?: number; error?: string; detalle?: string };
 
 // ─── Artículos ───
 
@@ -62,8 +65,16 @@ export async function syncArticles(db: Db) {
     throw new Error("Effi devolvió una lista vacía de artículos. Se conservó el catálogo existente.");
   }
 
+  if (!raw.some((a) => Array.isArray(a.lista_precios_venta) || typeof a.precios_venta === "string")) {
+    throw new Error("Effi no devolvió las tarifas de venta. Se conservaron los precios existentes.");
+  }
+
   const rows = raw.map((a) => {
-    const precios = parsePrecios(a.precios_venta);
+    const precios = parsePrecios(a.precios_venta ?? null);
+    const price = (tarifa: typeof TARIFA_WEB) => {
+      const value = a.lista_precios_venta?.find((entry) => Number(entry.tarifa_precio) === tarifa.id)?.precio;
+      return value == null ? precios[tarifa.nombre] ?? 0 : Math.round(Number(value));
+    };
     const gestionStock = Number(a.gestion_stock);
     const stock = a.stock_empresa == null || String(a.stock_empresa).trim() === ""
       ? NaN
@@ -79,8 +90,8 @@ export async function syncArticles(db: Db) {
       referencia: a.referencia?.trim() || null,
       categoriaId: a.categoria ? Number(a.categoria) : null,
       categoriaNombre: a.nombre_categoria,
-      precio: precios[TARIFA_WEB.nombre] ?? 0,
-      precioEspecial: precios[TARIFA_ESPECIAL.nombre] ?? 0,
+      precio: price(TARIFA_WEB),
+      precioEspecial: price(TARIFA_ESPECIAL),
       gestionStock,
       stock: Number.isFinite(stock) ? Math.floor(stock) : 0,
       stockMinimo: Math.floor(Number(a.stock_minimo ?? 0)),
@@ -212,6 +223,7 @@ export async function syncArticles(db: Db) {
   const result = {
     ok: true,
     at: new Date().toISOString(),
+    version: ARTICLE_SYNC_VERSION,
     detalle: `${rows.length} artículos de Effi · ${created} productos nuevos · ${added} presentaciones nuevas · ${gone.length} retiradas`,
   };
   await setState(db, "articles", result);
@@ -298,7 +310,12 @@ export async function syncAll(db: Db) {
     try {
       out[key] = await fn(db);
     } catch (e) {
-      const result = { ok: false, at: new Date().toISOString(), error: e instanceof Error ? e.message : String(e) };
+      const result = {
+        ok: false,
+        at: new Date().toISOString(),
+        ...(key === "articles" ? { version: ARTICLE_SYNC_VERSION } : {}),
+        error: e instanceof Error ? e.message : String(e),
+      };
       await setState(db, key, result).catch(() => {});
       out[key] = result;
     }

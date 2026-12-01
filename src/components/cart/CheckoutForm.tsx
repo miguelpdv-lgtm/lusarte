@@ -1,10 +1,11 @@
 "use client";
 
+import { cartLineTotals } from "@/lib/cart/two-for-one";
 import Link from "next/link";
 import { useActionState, useEffect, useState, type ReactNode } from "react";
-import { barriosFor, citiesFor, nearestBarrioTo, placeOrder, shippingFor, type CheckoutState } from "@/app/(sitio)/checkout-actions";
+import { barriosFor, checkCoupon, citiesFor, nearestBarrioTo, placeOrder, shippingFor, type CheckoutState } from "@/app/(sitio)/checkout-actions";
 import type { Delivery, DeliveryOption } from "@/lib/shop/shipping";
-import { cartSubtotal, useCart } from "@/lib/cart/store";
+import { useCart } from "@/lib/cart/store";
 import { lineKey } from "@/lib/cart/types";
 import { formatCOP } from "@/lib/format";
 import { lineStatus, useQuote } from "./useQuote";
@@ -29,7 +30,32 @@ export function CheckoutForm({ departments, idTypes }: Props) {
   const stock = useQuote(lines);
   const [state, action, pending] = useActionState<CheckoutState, FormData>(placeOrder, {});
   const blocked = lines.some((l) => lineStatus(stock, l).blocked);
-  const subtotal = cartSubtotal(lines);
+  const lineTotals = cartLineTotals(lines);
+  const subtotal = lineTotals.reduce((sum, total) => sum + total, 0);
+  const [couponInput, setCouponInput] = useState("");
+  const [couponResult, setCouponResult] = useState<{ code: string; discount: number; signature: string } | null>(null);
+  const [couponError, setCouponError] = useState("");
+  const [checkingCoupon, setCheckingCoupon] = useState(false);
+  const cartRequest = lines.map(({ optionId, quantity, note }) => ({ optionId, quantity, note }));
+  const cartJson = JSON.stringify(cartRequest);
+  const signature = `${cartJson}:${subtotal}`;
+  const coupon = couponResult?.signature === signature ? couponResult : null;
+
+  async function applyCoupon() {
+    setCheckingCoupon(true);
+    setCouponError("");
+    setCouponResult(null);
+    try {
+      const result = await checkCoupon(couponInput, cartRequest);
+      if ("error" in result) setCouponError(result.error);
+      else setCouponResult({ code: result.code, discount: result.discount, signature });
+    } catch {
+      setCouponError("No se pudo revisar el cupón. Intenta de nuevo.");
+    } finally {
+      setCheckingCoupon(false);
+    }
+  }
+
   const v = state.values ?? {};
   const f = state.fields ?? {};
   const [departmentId, setDepartmentId] = useState(v.departmentId ?? "");
@@ -60,7 +86,7 @@ export function CheckoutForm({ departments, idTypes }: Props) {
   const [paymentType, setPaymentType] = useState<"wompi" | "contraentrega">(v.paymentType === "contraentrega" ? "contraentrega" : "wompi");
   const quote = options ? (options.find((o) => o.delivery === delivery) ?? options[0]) : null;
   const shipping = quote ? quote.price : null;
-  const total = subtotal + (shipping ?? 0);
+  const total = subtotal - (coupon?.discount ?? 0) + (shipping ?? 0);
   const cod = !!quote?.cod && paymentType === "contraentrega";
 
   // Tarifa y estimado de entrega al elegir el municipio
@@ -127,11 +153,13 @@ export function CheckoutForm({ departments, idTypes }: Props) {
     );
   }
 
-  const cartJson = JSON.stringify(lines.map((l) => ({ optionId: l.optionId, quantity: l.quantity, note: l.note })));
-
   return (
     <form action={action} className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start" noValidate>
       <input type="hidden" name="cart" value={cartJson} />
+      {coupon && <>
+        <input type="hidden" name="couponCode" value={coupon.code} />
+        <input type="hidden" name="couponDiscount" value={coupon.discount} />
+      </>}
 
       <div className="grid gap-8">
         <fieldset className="toon grid gap-4 rounded-[1.75rem] bg-crema-claro p-5 sm:grid-cols-2 sm:p-6">
@@ -337,7 +365,7 @@ export function CheckoutForm({ departments, idTypes }: Props) {
       <aside className="toon toon-shadow grid gap-4 rounded-[1.75rem] bg-crema-claro p-5 lg:sticky lg:top-32">
         <h2 className="font-display text-xl font-extrabold">Tu pedido</h2>
         <ul className="grid max-h-72 gap-3 overflow-y-auto text-sm">
-          {lines.map((l) => {
+          {lines.map((l, i) => {
             const s = lineStatus(stock, l);
             return (
               <li key={lineKey(l)} className="flex justify-between gap-3">
@@ -347,16 +375,41 @@ export function CheckoutForm({ departments, idTypes }: Props) {
                   <span className="text-carbon-suave"> × {l.quantity}</span>
                   {s.blocked && <span className="block text-xs font-bold text-alerta">{s.unavailable ? "Ya no está disponible" : `Solo quedan ${s.max}`}</span>}
                 </span>
-                <span className="shrink-0 font-bold tabular-nums">{formatCOP(l.price * l.quantity)}</span>
+                <span className="shrink-0 font-bold tabular-nums">{formatCOP(lineTotals[i])}</span>
               </li>
             );
           })}
         </ul>
+        <div className="grid gap-2">
+          <label htmlFor="checkout-coupon" className="text-sm font-bold">Cupón de descuento</label>
+          <div className="flex flex-wrap gap-2">
+            <input id="checkout-coupon" value={couponInput} maxLength={32} disabled={checkingCoupon || pending}
+              onChange={(e) => { setCouponInput(e.target.value); setCouponResult(null); setCouponError(""); }}
+              onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+              className={`${inputClass} min-w-0 flex-1 uppercase`} />
+            <button type="button" onClick={applyCoupon} disabled={!couponInput.trim() || checkingCoupon || pending}
+              className="rounded-xl border-2 border-carbon px-3 text-sm font-bold disabled:opacity-50">
+              {checkingCoupon ? "Revisando…" : "Aplicar"}
+            </button>
+            {couponInput && <button type="button" disabled={checkingCoupon || pending}
+              onClick={() => { setCouponInput(""); setCouponResult(null); setCouponError(""); }}
+              className="px-1 text-sm underline">Quitar</button>}
+          </div>
+          {(couponError || (couponResult && !coupon)) && (
+            <p role="alert" className="text-xs font-bold text-alerta">{couponError || "El carrito cambió. Vuelve a aplicar el cupón."}</p>
+          )}
+        </div>
         <dl className="grid gap-2 border-t-2 border-carbon/10 pt-3 text-sm">
           <div className="flex justify-between">
             <dt>Subtotal</dt>
             <dd className="font-bold tabular-nums">{formatCOP(subtotal)}</dd>
           </div>
+          {coupon && (
+            <div className="flex justify-between">
+              <dt>Descuento del cupón</dt>
+              <dd className="font-bold tabular-nums">−{formatCOP(coupon.discount)}</dd>
+            </div>
+          )}
           <div className="flex justify-between">
             <dt>Envío</dt>
             <dd className="font-bold tabular-nums">
@@ -398,7 +451,7 @@ export function CheckoutForm({ departments, idTypes }: Props) {
 
         <button
           type="submit"
-          disabled={pending || blocked || !quote || !quote.available || !!state.payUrl || !!state.orderUrl}
+          disabled={pending || checkingCoupon || (!!couponInput.trim() && !coupon) || blocked || !quote || !quote.available || !!state.payUrl || !!state.orderUrl}
           className="toon toon-press cursor-pointer rounded-full bg-estrella px-6 py-3 text-sm font-bold disabled:cursor-wait disabled:opacity-60"
         >
           {state.payUrl

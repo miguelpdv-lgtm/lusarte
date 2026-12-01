@@ -12,8 +12,12 @@ export class EffiError extends Error {
   }
 }
 
-function apiKey() {
-  const key = process.env.EFFI_API_KEY?.trim();
+export function effiApiKey() {
+  return process.env.EFFI_API_KEY?.trim() || process.env.Effi_Token?.trim();
+}
+
+function requireEffiApiKey() {
+  const key = effiApiKey();
   if (!key) throw new EffiError("Falta EFFI_API_KEY (ver .env.example)", 0);
   return key;
 }
@@ -30,7 +34,7 @@ export async function effiRequest<T>(method: "GET" | "POST" | "PUT" | "DELETE", 
   for (let attempt = 1; ; attempt++) {
     const res = await fetch(url, {
       method,
-      headers: { Authorization: `Bearer ${apiKey()}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      headers: { Authorization: `Bearer ${requireEffiApiKey()}`, ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       cache: "no-store",
       signal: AbortSignal.timeout(30_000),

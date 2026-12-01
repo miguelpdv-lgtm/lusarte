@@ -4,7 +4,7 @@ import { db, schema } from "@/lib/db";
 import { wompiConfig } from "@/lib/shop/config";
 import { getOrder, type OrderWithItems } from "@/lib/shop/orders";
 import { COLOMBIA } from "@/lib/shop/places";
-import { EffiError, effiRequest } from "./client";
+import { EffiError, effiApiKey, effiRequest } from "./client";
 
 // Remisión de venta en Effi por cada pedido pagado de la tienda (docs/EFFI.md → Remisiones de la tienda).
 // Se crea igual que las que la clienta registra a mano: sucursal/bodega/caja 1, centro de costos "Whatsapp",
@@ -32,7 +32,7 @@ const VENTA = {
  */
 export function remisionesMode(): { on: boolean; reason?: string } {
   const flag = process.env.EFFI_REMISIONES?.trim().toLowerCase();
-  if (!process.env.EFFI_API_KEY) return { on: false, reason: "Falta EFFI_API_KEY" };
+  if (!effiApiKey()) return { on: false, reason: "Falta EFFI_API_KEY" };
   if (flag === "nunca") return { on: false, reason: "Desactivadas (EFFI_REMISIONES=nunca)" };
   if (flag === "siempre") return { on: true };
   if (wompiConfig()?.sandbox !== false) return { on: false, reason: "Wompi está en modo de pruebas: no se crean ventas reales en Effi" };

@@ -1,13 +1,14 @@
 import { randomBytes } from "node:crypto";
-import { access, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { access, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { slugify } from "@/lib/slug";
 
-// Solo servidor (usa el disco). Lo usan el panel, la ruta /media y los scripts de carga.
-// Fotos de productos subidas desde el panel. Se guardan en UPLOADS_DIR (por defecto public/assets/uploads,
-// la carpeta que GoDaddy conserva entre publicaciones), una carpeta que
-// sobrevive a los redeploys, y se sirven por /media/<archivo> (src/app/media/[file]/route.ts).
+import { eq, inArray } from "drizzle-orm";
+import type { createDb } from "@/lib/db/client";
+import { mediaFiles } from "@/lib/db/schema";
+
+type Db = ReturnType<typeof createDb>["db"];
 
 const MAX_BYTES = 15 * 1024 * 1024;
 const MAX_SIDE = 1600;
@@ -18,23 +19,24 @@ export const FILE_PATTERN = /^[a-z0-9-]+\.webp$/;
 // La carpeta viene de una variable de entorno: que el empaquetador no intente rastrear su contenido
 const uploadsDir = () => path.resolve(/*turbopackIgnore: true*/ process.cwd(), process.env.UPLOADS_DIR || "public/assets/uploads");
 
-/** Carpeta de fotos relativa a la app, y si GoDaddy la conserva al publicar un zip (solo public/assets y private). */
-export function uploadsLocation() {
-  const rel = path.relative(process.cwd(), uploadsDir()).split(path.sep).join("/");
-  return { rel, persistent: /^(public\/assets|private)(\/|$)/.test(rel) };
-}
-
-/** Archivos (de los guardados en la base) que ya no están en el disco. */
+/** Revisa las fotos nuevas en MySQL y las antiguas en el disco. */
 export async function missingImages(files: string[]) {
-  const checks = await Promise.all(
-    files.map((f) =>
-      access(path.join(uploadsDir(), f)).then(
-        () => null,
-        () => f,
-      ),
-    ),
-  );
-  return checks.filter((f): f is string => f !== null);
+  const valid = [...new Set(files.filter((file) => FILE_PATTERN.test(file)))];
+  const { db } = await import("@/lib/db");
+  const stored = new Set<string>();
+  for (let i = 0; i < valid.length; i += 200) {
+    const rows = await db.select({ file: mediaFiles.file }).from(mediaFiles).where(inArray(mediaFiles.file, valid.slice(i, i + 200)));
+    for (const row of rows) stored.add(row.file);
+  }
+  const checks = await Promise.all(valid.filter((file) => !stored.has(file)).map(async (file) => {
+    try {
+      await access(path.join(uploadsDir(), file));
+      return null;
+    } catch {
+      return file;
+    }
+  }));
+  return [...files.filter((file) => !FILE_PATTERN.test(file)), ...checks.filter((file) => file !== null)];
 }
 
 export const mediaUrl = (file: string) => `/media/${file}`;
@@ -55,13 +57,16 @@ export async function saveImage(file: File, baseName: string, maxSide = MAX_SIDE
   const slug = slugify(baseName, 60);
   const name = `${slug || "foto"}-${randomBytes(4).toString("hex")}.webp`;
 
-  await mkdir(uploadsDir(), { recursive: true });
-  await writeFile(path.join(uploadsDir(), name), data);
+  const { db } = await import("@/lib/db");
+  await db.insert(mediaFiles).values({ file: name, data });
   return { file: name, width: info.width, height: info.height };
 }
 
 export async function readImage(file: string) {
   if (!FILE_PATTERN.test(file)) return null;
+  const { db } = await import("@/lib/db");
+  const [stored] = await db.select({ data: mediaFiles.data }).from(mediaFiles).where(eq(mediaFiles.file, file)).limit(1);
+  if (stored) return stored.data;
   try {
     return await readFile(path.join(uploadsDir(), file));
   } catch {
@@ -69,7 +74,13 @@ export async function readImage(file: string) {
   }
 }
 
-export async function deleteImage(file: string) {
+export async function deleteStoredImage(file: string, db: Db) {
   if (!FILE_PATTERN.test(file)) return;
+  await db.delete(mediaFiles).where(eq(mediaFiles.file, file));
   await unlink(path.join(uploadsDir(), file)).catch(() => {});
+}
+
+export async function deleteImage(file: string) {
+  const { db } = await import("@/lib/db");
+  await deleteStoredImage(file, db);
 }

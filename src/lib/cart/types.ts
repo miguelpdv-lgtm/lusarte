@@ -1,6 +1,8 @@
 // Carrito: vive en el navegador (localStorage). Guarda una copia de nombre, precio y foto para mostrarse
 // al instante, pero el servidor recalcula precios y disponibilidad antes de cobrar (quoteCart / placeOrder).
 
+import type { VolumeOffer } from "@/lib/catalog/volume-discount";
+
 export const MAX_QTY = 99;
 export const NOTE_MAX = 300;
 
@@ -14,6 +16,8 @@ export type CartLine = {
   /** null si el producto tiene una sola presentación */
   optionName: string | null;
   price: number;
+  offer?: VolumeOffer;
+  twoForOne?: boolean;
   image: string | null;
 };
 
@@ -29,6 +33,8 @@ export type QuotedLine = {
   /** false si el producto ya no está a la venta */
   ok: boolean;
   price: number;
+  offer?: VolumeOffer;
+  twoForOne?: boolean;
   /** Unidades que se pueden comprar (null = sin límite) */
   max: number | null;
   productName: string;

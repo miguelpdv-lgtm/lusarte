@@ -1,8 +1,9 @@
 "use client";
 
+import { cartLineTotals } from "@/lib/cart/two-for-one";
 import Link from "next/link";
 import { WhatsAppIcon } from "@/components/ui/icons";
-import { cartSubtotal, useCart } from "@/lib/cart/store";
+import { useCart } from "@/lib/cart/store";
 import { cartWhatsappMessage } from "@/lib/cart/message";
 import { lineKey } from "@/lib/cart/types";
 import { formatCOP } from "@/lib/format";
@@ -16,7 +17,8 @@ export function CartView({ localNames, checkoutEnabled }: Props) {
   const lines = useCart();
   const quote = useQuote(lines);
   const blocked = lines.some((l) => lineStatus(quote, l).blocked);
-  const subtotal = cartSubtotal(lines);
+  const lineTotals = cartLineTotals(lines);
+  const subtotal = lineTotals.reduce((sum, total) => sum + total, 0);
 
   if (lines.length === 0) {
     return (
@@ -33,9 +35,9 @@ export function CartView({ localNames, checkoutEnabled }: Props) {
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
       <ul className="toon divide-y-2 divide-carbon/10 rounded-[1.75rem] bg-crema-claro px-4 sm:px-6">
-        {lines.map((l) => {
+        {lines.map((l, i) => {
           const s = lineStatus(quote, l);
-          return <CartLineItem key={lineKey(l)} line={l} max={s.max} unavailable={s.unavailable} />;
+          return <CartLineItem key={lineKey(l)} line={l} lineTotal={lineTotals[i]} max={s.max} unavailable={s.unavailable} />;
         })}
       </ul>
 

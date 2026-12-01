@@ -55,7 +55,6 @@ export function useCart() {
 }
 
 export const cartCount = (lines: CartLine[]) => lines.reduce((n, l) => n + l.quantity, 0);
-export const cartSubtotal = (lines: CartLine[]) => lines.reduce((n, l) => n + l.price * l.quantity, 0);
 
 export const cart = {
   add(line: CartLine, max: number | null) {

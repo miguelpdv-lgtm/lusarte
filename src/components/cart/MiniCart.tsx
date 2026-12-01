@@ -1,19 +1,22 @@
 "use client";
 
+import { cartLineTotals } from "@/lib/cart/two-for-one";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { CloseIcon } from "@/components/ui/icons";
-import { cartCount, cartSubtotal, drawer, useCart, useDrawer } from "@/lib/cart/store";
+import { cartCount, drawer, useCart, useDrawer } from "@/lib/cart/store";
 import { lineKey } from "@/lib/cart/types";
 import { formatCOP } from "@/lib/format";
 import { CartLineItem } from "./CartLineItem";
+import { useQuote } from "./useQuote";
 
 /** Carrito lateral que se abre al agregar un producto. */
 export function MiniCart({ checkoutEnabled }: { checkoutEnabled: boolean }) {
   const open = useDrawer();
   const lines = useCart();
   const path = usePathname();
+  useQuote(lines, open);
 
   // Al cambiar de página se cierra
   useEffect(() => drawer.close(), [path]);
@@ -30,6 +33,7 @@ export function MiniCart({ checkoutEnabled }: { checkoutEnabled: boolean }) {
   }, [open]);
 
   const count = cartCount(lines);
+  const lineTotals = cartLineTotals(lines);
 
   return (
     <>
@@ -64,14 +68,14 @@ export function MiniCart({ checkoutEnabled }: { checkoutEnabled: boolean }) {
         ) : (
           <>
             <ul className="flex-1 divide-y-2 divide-carbon/10 overflow-y-auto px-5">
-              {lines.map((l) => (
-                <CartLineItem key={lineKey(l)} line={l} compact onNavigate={drawer.close} />
+              {lines.map((l, i) => (
+                <CartLineItem key={lineKey(l)} line={l} lineTotal={lineTotals[i]} compact onNavigate={drawer.close} />
               ))}
             </ul>
             <div className="grid gap-3 border-t-2 border-carbon/10 px-5 py-4">
               <p className="flex justify-between font-bold">
                 <span>Subtotal</span>
-                <span className="tabular-nums">{formatCOP(cartSubtotal(lines))}</span>
+                <span className="tabular-nums">{formatCOP(lineTotals.reduce((sum, total) => sum + total, 0))}</span>
               </p>
               <p className="-mt-2 text-xs text-carbon-suave">El envío se suma al pagar.</p>
               <Link

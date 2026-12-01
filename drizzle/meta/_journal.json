@@ -50,6 +50,34 @@
       "when": 1792429858361,
       "tag": "0006_barrio_zona",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "5",
+      "when": 1796131291285,
+      "tag": "0007_fotos_mysql",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "5",
+      "when": 1796134898519,
+      "tag": "0008_descuentos_cantidad",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "5",
+      "when": 1796135324847,
+      "tag": "0009_cupones_y_dos_por_uno",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "5",
+      "when": 1796135813674,
+      "tag": "0010_descuentos_por_producto",
+      "breakpoints": true
     }
   ]
 }

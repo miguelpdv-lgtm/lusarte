@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import type { CartRequest, QuotedLine } from "@/lib/cart/types";
 import { getCatalog } from "@/lib/catalog/queries";
 import { checkoutEnabled } from "@/lib/shop/config";
-import { CartError, cartRequestSchema, createOrder, customerSchema, quoteLines } from "@/lib/shop/orders";
+import { CartError, cartRequestSchema, createOrder, customerSchema, quoteLines, quoteOrderCoupon } from "@/lib/shop/orders";
 import { barriosOf, hasBarrios, nearestBarrios } from "@/lib/shop/barrios";
 import { cityNames, findCity, findDepartment } from "@/lib/shop/places";
 import { deliveryOptions, type DeliveryOption } from "@/lib/shop/shipping";
@@ -15,6 +15,21 @@ export async function quoteCart(lines: CartRequest): Promise<QuotedLine[]> {
   const parsed = cartRequestSchema.safeParse(lines);
   if (!parsed.success) return [];
   return quoteLines(await getCatalog(), parsed.data);
+}
+
+/** Cotizar no reserva el código. Se vuelve a validar al guardar el pedido. */
+export async function checkCoupon(code: string, lines: CartRequest) {
+  const parsed = cartRequestSchema.safeParse(lines);
+  if (typeof code !== "string" || code.length > 32 || !parsed.success || !parsed.data.length) {
+    return { error: "Revisa el código del cupón y los productos del carrito." };
+  }
+  try {
+    return await quoteOrderCoupon(code, parsed.data);
+  } catch (error) {
+    if (error instanceof CartError) return { error: error.message };
+    console.error("No se pudo revisar el cupón:", error);
+    return { error: "No se pudo revisar el cupón. Intenta de nuevo." };
+  }
 }
 
 export type CheckoutState = {
@@ -57,7 +72,8 @@ export async function placeOrder(_prev: CheckoutState, form: FormData): Promise<
     const paymentType = values.paymentType === "contraentrega" ? "contraentrega" : "wompi";
     const delivery = values.delivery === "recoger" ? "recoger" : values.delivery === "nacional" ? "nacional" : "domicilio";
     const barrioId = Number(values.barrioId) || null;
-    const order = await createOrder(customer.data, lines, paymentType, delivery, barrioId);
+    const coupon = values.couponCode ? { code: values.couponCode, discount: Number(values.couponDiscount) } : undefined;
+    const order = await createOrder(customer.data, lines, paymentType, delivery, barrioId, coupon);
     if (paymentType === "contraentrega") return { orderUrl: `/pedido/${order.code}?t=${order.token}` };
     const c = customer.data;
     const payUrl = checkoutUrl({

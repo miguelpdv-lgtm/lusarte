@@ -11,6 +11,7 @@ import { db, schema } from "@/lib/db";
 import { adjustEffiStock, annulEffiArticle, createEffiArticle, updateEffiArticle, type ArticlePatch } from "@/lib/effi/articles";
 import { groupKeyOf, splitPresentation, titleCase } from "@/lib/effi/grouping";
 import { slugify } from "@/lib/slug";
+import { discountKind, volumeDiscountSchema } from "@/lib/catalog/volume-discount";
 import { deleteImage, FILE_PATTERN } from "@/lib/storage";
 
 // Productos: lo que existe en Effi se cambia primero en Effi (fuente de verdad) y luego en la copia local;
@@ -51,6 +52,7 @@ const productInput = z
     personalization: optionalText(80),
     visible: z.boolean(),
     featured: z.boolean(),
+    volumeDiscount: volumeDiscountSchema.nullable().optional(),
     navidad: z.boolean(),
     options: z.array(
       z.object({
@@ -110,6 +112,15 @@ export async function saveProduct(_prev: SaveState, form: FormData): Promise<Sav
   // 1. Effi: solo lo que cambió, artículo por artículo
   const descriptionChanged = p.description !== current.description;
   const categoryChanged = p.effiCategoryId !== current.effiCategoryId && p.effiCategoryId !== null;
+  const mapped = mappedCategory(categoryChanged ? p.effiCategoryId : current.effiCategoryId);
+  const kind = discountKind(categoryChanged ? mapped?.category ?? null : current.category);
+  const discount = p.volumeDiscount;
+  if (discount && (discount.kind !== kind || Object.keys(discount.measures).some((id) => !currentOptions.has(Number(id))))) {
+    return { error: "Revisa la categoría y las presentaciones que participan en el descuento." };
+  }
+  if (discount && !Object.values(discount.measures).some((measure) => measure > 0)) {
+    return { error: "Indica el peso o las unidades de al menos una presentación para aplicar el descuento." };
+  }
   try {
     for (const o of p.options) {
       const before = currentOptions.get(o.id)!;
@@ -128,7 +139,6 @@ export async function saveProduct(_prev: SaveState, form: FormData): Promise<Sav
   }
 
   // 2. Capa web
-  const mapped = mappedCategory(categoryChanged ? p.effiCategoryId : current.effiCategoryId);
   let removedFiles: string[] = [];
   await db.transaction(async (tx) => {
     await tx
@@ -142,6 +152,7 @@ export async function saveProduct(_prev: SaveState, form: FormData): Promise<Sav
         visible: p.visible,
         featured: p.featured,
         navidad: p.navidad,
+        ...(discount !== undefined && { volumeDiscount: discount ? JSON.stringify(discount) : null }),
         ...(categoryChanged && { category: mapped?.category ?? null, subcategory: mapped?.subcategory ?? null }),
       })
       .where(eq(schema.products.id, p.id));

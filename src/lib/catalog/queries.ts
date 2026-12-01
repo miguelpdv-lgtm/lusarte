@@ -2,7 +2,9 @@ import "server-only";
 import { asc, eq } from "drizzle-orm";
 import { unstable_cache } from "next/cache";
 import { db, schema } from "@/lib/db";
+import { discountAmount } from "@/lib/shop/coupon";
 import { mediaUrl } from "@/lib/storage";
+import { discountKind, volumeDiscountSchema, volumeOffer } from "./volume-discount";
 import type { AdminProduct, Product } from "./types";
 
 /** Etiqueta de caché del catálogo: se invalida al guardar en el panel y al sincronizar con Effi. */
@@ -26,60 +28,83 @@ export async function loadProducts(): Promise<AdminProduct[]> {
   const optionsBy = Map.groupBy(options, (o) => o.option.productId);
   const imagesBy = Map.groupBy(images, (i) => i.productId);
 
-  return rows.map((p) => ({
-    id: p.id,
-    slug: p.slug,
-    name: p.name,
-    category: p.category,
-    subcategory: p.subcategory,
-    description: p.description,
-    warning: p.warning,
-    badge: p.badge,
-    personalization: p.personalization,
-    featured: p.featured,
-    navidad: p.navidad,
-    visible: p.visible,
-    position: p.position,
-    createdAt: p.createdAt.getTime(),
-    options: (optionsBy.get(p.id) ?? []).map(({ option: o, article: a }) => ({
-      id: o.id,
-      name: o.label,
-      price: a.precio,
-      compareAtPrice: o.compareAtPrice,
-      // Sin trazabilidad o sin control de stock: se vende sin límite
-      stock: a.gestionStock <= 1 ? null : Math.max(0, a.stock),
-      soldOut: !a.vigente,
-      hidden: o.hidden,
-      effiArticleId: a.id,
-      effiName: a.nombre,
-      referencia: a.referencia,
-      precioEspecial: a.precioEspecial,
-      stockMinimo: a.stockMinimo,
-      gestionStock: a.gestionStock,
-      costo: a.costo,
-      categoriaId: a.categoriaId,
-    })),
-    effiCategoryId: optionsBy.get(p.id)?.[0]?.article.categoriaId ?? null,
-    images: (imagesBy.get(p.id) ?? []).map((i) => ({
-      id: i.id,
-      url: mediaUrl(i.file),
-      alt: i.alt,
-      width: i.width,
-      height: i.height,
-    })),
-  }));
+  return rows.map((p) => {
+    let volumeDiscount: AdminProduct["volumeDiscount"] = null;
+    if (p.volumeDiscount) {
+      try {
+        const parsed = volumeDiscountSchema.safeParse(JSON.parse(p.volumeDiscount));
+        if (parsed.success && parsed.data.kind === discountKind(p.category)) volumeDiscount = parsed.data;
+      } catch {
+        // Un ajuste previo inválido queda desactivado.
+      }
+    }
+    return {
+      volumeDiscount,
+      sale: p.saleKind && p.saleAmount ? { kind: p.saleKind, amount: p.saleAmount } : null,
+      id: p.id,
+      slug: p.slug,
+      name: p.name,
+      category: p.category,
+      subcategory: p.subcategory,
+      description: p.description,
+      warning: p.warning,
+      badge: p.badge,
+      personalization: p.personalization,
+      featured: p.featured,
+      twoForOne: p.twoForOne,
+      navidad: p.navidad,
+      visible: p.visible,
+      position: p.position,
+      createdAt: p.createdAt.getTime(),
+      options: (optionsBy.get(p.id) ?? []).map(({ option: o, article: a }) => ({
+        id: o.id,
+        name: o.label,
+        price: a.precio,
+        compareAtPrice: o.compareAtPrice,
+        // Sin trazabilidad o sin control de stock: se vende sin límite
+        stock: a.gestionStock <= 1 ? null : Math.max(0, a.stock),
+        soldOut: !a.vigente,
+        hidden: o.hidden,
+        effiArticleId: a.id,
+        effiName: a.nombre,
+        referencia: a.referencia,
+        precioEspecial: a.precioEspecial,
+        stockMinimo: a.stockMinimo,
+        gestionStock: a.gestionStock,
+        costo: a.costo,
+        categoriaId: a.categoriaId,
+      })),
+      effiCategoryId: optionsBy.get(p.id)?.[0]?.article.categoriaId ?? null,
+      images: (imagesBy.get(p.id) ?? []).map((i) => ({
+        id: i.id,
+        url: mediaUrl(i.file),
+        alt: i.alt,
+        width: i.width,
+        height: i.height,
+      })),
+    };
+  });
 }
 
 /** Filtro de la tienda: visibles, con categoría de tienda y con al menos una presentación a la venta. */
 export function toPublicCatalog(list: AdminProduct[]): Product[] {
-  return list.flatMap((p) => {
+  return list.flatMap(({ volumeDiscount, sale, ...p }) => {
     const options = p.options.filter((o) => !o.hidden && o.price > 0);
     if (!p.visible || !p.category || options.length === 0) return [];
     return [
       {
         ...p,
         category: p.category,
-        options: options.map(({ id, name, price, compareAtPrice, stock, soldOut }) => ({ id, name, price, compareAtPrice, stock, soldOut })),
+        options: options.map(({ id, name, price, compareAtPrice, stock, soldOut }) => {
+          const discount = sale ? discountAmount(sale, price) : 0;
+          const salePrice = discount > 0 && discount < price ? price - discount : price;
+          return {
+            id, name, stock, soldOut,
+            price: salePrice,
+            compareAtPrice: salePrice < price ? price : compareAtPrice,
+            offer: volumeOffer(volumeDiscount, id),
+          };
+        }),
       },
     ];
   });

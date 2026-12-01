@@ -1,4 +1,4 @@
-import { boolean, datetime, index, int, mysqlTable, primaryKey, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { boolean, customType, datetime, index, int, mysqlTable, primaryKey, text, timestamp, varchar } from "drizzle-orm/mysql-core";
 
 // Effi ERP es la fuente de verdad de artículos, precios, stock y ventas.
 // effi_* es una copia local que se sincroniza (src/lib/effi/sync.ts); products/product_options/product_images
@@ -81,6 +81,10 @@ export const products = mysqlTable(
     slug: varchar({ length: 160 }).notNull().unique(),
     /** Clave de agrupación automática: "<categoría Effi>|<nombre sin presentación>" */
     groupKey: varchar({ length: 200 }).notNull(),
+    volumeDiscount: text(),
+    twoForOne: boolean().notNull().default(false),
+    saleKind: varchar({ length: 16, enum: ["percent", "fixed"] }),
+    saleAmount: int(),
     name: varchar({ length: 160 }).notNull(),
     /** Derivadas de la categoría de Effi en cada sincronización (effiCategoryMap) */
     category: varchar({ length: 60 }),
@@ -119,6 +123,13 @@ export const productOptions = mysqlTable(
   (t) => [index("product_options_product_idx").on(t.productId)],
 );
 
+const mediumBlob = customType<{ data: Buffer }>({ dataType: () => "mediumblob" });
+
+export const mediaFiles = mysqlTable("media_files", {
+  file: varchar({ length: 200 }).primaryKey(),
+  data: mediumBlob().notNull(),
+});
+
 export const productImages = mysqlTable(
   "product_images",
   {
@@ -126,7 +137,7 @@ export const productImages = mysqlTable(
     productId: int()
       .notNull()
       .references(() => products.id, { onDelete: "cascade" }),
-    /** Nombre del archivo dentro de UPLOADS_DIR */
+    /** Nombre de la foto servida en /media */
     file: varchar({ length: 200 }).notNull(),
     alt: varchar({ length: 200 }).notNull(),
     width: int().notNull(),
@@ -143,6 +154,15 @@ export const adminUsers = mysqlTable("admin_users", {
   /** Al cambiar la contraseña sube y cierra las sesiones abiertas */
   sessionVersion: int().notNull().default(1),
   createdAt: timestamp().notNull().defaultNow(),
+});
+
+export const coupons = mysqlTable("coupons", {
+  code: varchar({ length: 32 }).primaryKey(),
+  kind: varchar({ length: 16, enum: ["percent", "fixed"] }).notNull(),
+  amount: int().notNull(),
+  createdAt: timestamp().notNull().defaultNow(),
+  redeemedAt: timestamp(),
+  orderCode: varchar({ length: 20 }),
 });
 
 /**
@@ -176,6 +196,8 @@ export const orders = mysqlTable(
     deliveryZone: varchar({ length: 60 }),
     addressNotes: varchar({ length: 200 }),
     subtotal: int().notNull(),
+    couponCode: varchar({ length: 32 }),
+    couponDiscount: int().notNull().default(0),
     shipping: int().notNull(),
     /** local (domicilio propio en las ciudades locales) | nacional (transportadora) */
     shippingZone: varchar({ length: 10 }).notNull().default("nacional"),

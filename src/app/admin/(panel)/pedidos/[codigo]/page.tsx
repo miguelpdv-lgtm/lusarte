@@ -175,6 +175,9 @@ export default async function PedidoAdmin({ params }: PageProps<"/admin/pedidos/
             </li>
           ))}
         </ul>
+        {order.couponCode && (
+          <p className="text-sm">Cupón <code>{order.couponCode}</code> · {formatCOP(order.couponDiscount)} de descuento incluido</p>
+        )}
         <dl className="grid gap-1 border-t-2 border-carbon/10 pt-3">
           <div className="flex justify-between">
             <dt>Subtotal</dt>

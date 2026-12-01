@@ -1,4 +1,4 @@
-CREATE TABLE `coupons` (
+CREATE TABLE IF NOT EXISTS `coupons` (
 	`code` varchar(32) NOT NULL,
 	`kind` varchar(16) NOT NULL,
 	`amount` int NOT NULL,
